@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AuditGuard // Static Code Security Review</title>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@300;400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #060712;
+            --card-bg: rgba(13, 16, 37, 0.45);
+            --card-border: rgba(255, 255, 255, 0.08);
+            --primary: #8b5cf6;
+            --primary-glow: rgba(139, 92, 246, 0.3);
+            --secondary: #06b6d4;
+            --secondary-glow: rgba(6, 182, 212, 0.2);
+            --text-main: #f3f4f6;
+            --text-muted: #9ca3af;
+            --critical: #ef4444;
+            --critical-bg: rgba(239, 68, 68, 0.15);
+            --high: #f97316;
+            --high-bg: rgba(249, 115, 22, 0.15);
+            --medium: #eab308;
+            --medium-bg: rgba(234, 179, 8, 0.15);
+            --low: #3b82f6;
+            --low-bg: rgba(59, 130, 246, 0.15);
+            --success: #10b981;
+            --font-main: 'Plus Jakarta Sans', sans-serif;
+            --font-mono: 'JetBrains Mono', monospace;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(139, 92, 246, 0.12) 0px, transparent 50%),
+                radial-gradient(at 100% 100%, rgba(6, 182, 212, 0.1) 0px, transparent 50%);
+            background-attachment: fixed;
+            color: var(--text-main);
+            font-family: var(--font-main);
+            min-height: 100vh;
+            padding: 40px 20px;
+        }
+
+        .report-wrapper {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 28px;
+        }
+
+        /* Top Panel Bar */
+        header {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            backdrop-filter: blur(16px);
+            border-radius: 16px;
+            padding: 24px 32px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        }
+
+        .header-logo {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .logo-shield {
+            font-size: 2.2rem;
+            filter: drop-shadow(0 0 10px var(--primary-glow));
+        }
+
+        .logo-meta h1 {
+            font-size: 1.6rem;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            background: linear-gradient(to right, #ffffff, #c084fc);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .logo-meta p {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+
+        .header-meta {
+            text-align: right;
+        }
+
+        .scan-time-badge {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--card-border);
+            padding: 6px 14px;
+            border-radius: 30px;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            font-family: var(--font-mono);
+        }
+
+        /* Metrics grid */
+        .metrics-section {
+            display: grid;
+            grid-template-columns: 240px 1fr;
+            gap: 24px;
+        }
+
+        /* Grade score badge container */
+        .grade-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            backdrop-filter: blur(12px);
+            border-radius: 16px;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+            text-align: center;
+        }
+
+        .grade-circle {
+            width: 100px;
+            height: 100px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 3.2rem;
+            font-weight: 800;
+            font-family: 'Outfit', sans-serif;
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.05);
+            border: 4px solid var(--card-border);
+        }
+
+        .grade-A { border-color: var(--success); color: var(--success); text-shadow: 0 0 15px rgba(16, 185, 129, 0.3); }
+        .grade-B { border-color: #34d399; color: #34d399; }
+        .grade-C { border-color: var(--medium); color: var(--medium); }
+        .grade-D { border-color: var(--high); color: var(--high); }
+        .grade-F { border-color: var(--critical); color: var(--critical); text-shadow: 0 0 15px rgba(239, 68, 68, 0.3); }
+
+        .grade-label {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            font-weight: 700;
+        }
+
+        .score-val {
+            font-size: 0.9rem;
+            color: #ffffff;
+            font-family: var(--font-mono);
+            font-weight: bold;
+        }
+
+        /* Count cards */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 20px;
+        }
+
+        .stat-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+        }
+
+        .stat-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 4px;
+            height: 100%;
+        }
+
+        .stat-card.critical::before { background: var(--critical); }
+        .stat-card.high::before { background: var(--high); }
+        .stat-card.medium::before { background: var(--medium); }
+        .stat-card.low::before { background: var(--low); }
+
+        .stat-title {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-weight: 700;
+        }
+
+        .stat-num {
+            font-size: 2.2rem;
+            font-weight: 800;
+            margin-top: 12px;
+            color: #ffffff;
+            font-family: var(--font-mono);
+        }
+
+        /* Findings Explorer Layout */
+        .findings-explorer {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            backdrop-filter: blur(12px);
+            border-radius: 16px;
+            padding: 28px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+        }
+
+        .explorer-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            padding-bottom: 20px;
+        }
+
+        .explorer-title h2 {
+            font-size: 1.25rem;
+            font-weight: 700;
+        }
+
+        .explorer-title p {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+
+        /* Search & Filters */
+        .filter-controls {
+            display: flex;
+            gap: 16px;
+            align-items: center;
+        }
+
+        .search-bar {
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--card-border);
+            border-radius: 8px;
+            padding: 10px 16px;
+            color: var(--text-main);
+            font-family: var(--font-main);
+            font-size: 0.85rem;
+            outline: none;
+            width: 250px;
+            transition: all 0.3s;
+        }
+
+        .search-bar:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 10px rgba(139, 92, 246, 0.2);
+        }
+
+        .btn-filter-group {
+            display: flex;
+            gap: 8px;
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid var(--card-border);
+            padding: 4px;
+            border-radius: 8px;
+        }
+
+        .btn-filter {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            font-family: var(--font-main);
+            font-weight: 600;
+            font-size: 0.8rem;
+            padding: 8px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-filter:hover {
+            color: #ffffff;
+        }
+
+        .btn-filter.active {
+            background: var(--primary);
+            color: white;
+        }
+
+        /* Findings Accordion list */
+        .findings-list {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .finding-item {
+            border: 1px solid var(--card-border);
+            border-radius: 12px;
+            overflow: hidden;
+            background: rgba(0, 0, 0, 0.15);
+            transition: all 0.3s;
+        }
+
+        .finding-item:hover {
+            border-color: rgba(255, 255, 255, 0.15);
+            background: rgba(0, 0, 0, 0.25);
+        }
+
+        .finding-header {
+            padding: 16px 20px;
+            cursor: pointer;
+            display: grid;
+            grid-template-columns: auto auto 1fr auto auto;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .sev-badge {
+            padding: 4px 10px;
+            border-radius: 6px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            text-align: center;
+            min-width: 80px;
+        }
+
+        .badge-CRITICAL { background: var(--critical-bg); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); }
+        .badge-HIGH { background: var(--high-bg); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.3); }
+        .badge-MEDIUM { background: var(--medium-bg); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.3); }
+        .badge-LOW { background: var(--low-bg); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); }
+
+        .finding-id {
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            color: var(--secondary);
+            font-weight: bold;
+        }
+
+        .finding-name {
+            font-weight: 600;
+            font-size: 0.95rem;
+            color: #ffffff;
+        }
+
+        .finding-file-meta {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        .finding-file-meta strong {
+            color: #e5e7eb;
+            font-family: var(--font-mono);
+        }
+
+        .accordion-arrow {
+            color: var(--text-muted);
+            font-size: 1.1rem;
+            transition: transform 0.3s;
+        }
+
+        .finding-item.open .accordion-arrow {
+            transform: rotate(180deg);
+        }
+
+        /* Expand body details */
+        .finding-body {
+            display: none;
+            padding: 24px 20px;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            background: rgba(0, 0, 0, 0.2);
+            animation: slideDown 0.3s ease-out;
+        }
+
+        .finding-item.open .finding-body {
+            display: block;
+        }
+
+        @keyframes slideDown {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .info-grid {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 24px;
+            margin-bottom: 20px;
+        }
+
+        .info-pane h4 {
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-muted);
+            margin-bottom: 8px;
+        }
+
+        .info-pane p {
+            font-size: 0.88rem;
+            line-height: 1.5;
+            color: #d1d5db;
+        }
+
+        .meta-list {
+            list-style: none;
+        }
+
+        .meta-list li {
+            font-size: 0.8rem;
+            margin-bottom: 6px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .meta-list li span:first-child {
+            color: var(--text-muted);
+        }
+
+        .meta-list li span:last-child {
+            font-weight: bold;
+            font-family: var(--font-mono);
+        }
+
+        /* Vulnerable Code highlight */
+        .code-view-container {
+            background: #0f101b;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 8px;
+            padding: 16px;
+            font-family: var(--font-mono);
+            font-size: 0.8rem;
+            overflow-x: auto;
+            margin-bottom: 20px;
+            position: relative;
+        }
+
+        .code-view-container::before {
+            content: 'VULNERABLE CODE';
+            position: absolute;
+            top: 0;
+            right: 0;
+            background: rgba(239, 68, 68, 0.15);
+            color: var(--critical);
+            padding: 3px 8px;
+            font-size: 0.65rem;
+            font-family: var(--font-main);
+            font-weight: 700;
+            border-radius: 0 0 0 8px;
+        }
+
+        .code-line {
+            color: #f87171;
+            background: rgba(239, 68, 68, 0.08);
+            border-left: 3px solid var(--critical);
+            padding: 4px 8px;
+            margin-top: 4px;
+        }
+
+        /* Mitigation Diff Panel */
+        .remediation-panel {
+            background: #07080f;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        .remediation-header {
+            background: rgba(255, 255, 255, 0.02);
+            padding: 10px 16px;
+            font-size: 0.8rem;
+            font-weight: bold;
+            color: var(--success);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .diff-container {
+            padding: 16px;
+            font-family: var(--font-mono);
+            font-size: 0.78rem;
+            line-height: 1.5;
+            white-space: pre-wrap;
+            overflow-x: auto;
+        }
+
+        .diff-del {
+            color: #f87171;
+            background: rgba(239, 68, 68, 0.1);
+            display: block;
+            padding: 2px 6px;
+            border-radius: 2px;
+        }
+
+        .diff-add {
+            color: #34d399;
+            background: rgba(16, 185, 129, 0.1);
+            display: block;
+            padding: 2px 6px;
+            border-radius: 2px;
+        }
+
+        /* Empty State */
+        .empty-state {
+            text-align: center;
+            padding: 80px 40px;
+            color: var(--text-muted);
+        }
+
+        .empty-state h3 {
+            color: #ffffff;
+            margin-bottom: 8px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="report-wrapper">
+    
+    <!-- Top Header Bar -->
+    <header>
+        <div class="header-logo">
+            <span class="logo-shield">🔍</span>
+            <div class="logo-meta">
+                <h1>AuditGuard</h1>
+                <p>Security Code Review & Static Analysis Report</p>
+            </div>
+        </div>
+        
+        <div class="header-meta">
+            <span class="scan-time-badge" id="scanTimeLabel">Scan Time: N/A</span>
+        </div>
+    </header>
+
+    <!-- Metrics Row -->
+    <section class="metrics-section">
+        
+        <!-- Score Card -->
+        <div class="grade-card">
+            <div class="grade-label">Security Grade</div>
+            <div class="grade-circle" id="gradeBadge">-</div>
+            <div class="score-val" id="scoreValue">Score: -- / 100</div>
+        </div>
+
+        <!-- Counter Grid -->
+        <div class="stats-grid">
+            <div class="stat-card critical">
+                <span class="stat-title">Critical Severity</span>
+                <span class="stat-num" id="cntCritical">0</span>
+            </div>
+            <div class="stat-card high">
+                <span class="stat-title">High Severity</span>
+                <span class="stat-num" id="cntHigh">0</span>
+            </div>
+            <div class="stat-card medium">
+                <span class="stat-title">Medium Severity</span>
+                <span class="stat-num" id="cntMedium">0</span>
+            </div>
+            <div class="stat-card low">
+                <span class="stat-title">Low Severity</span>
+                <span class="stat-num" id="cntLow">0</span>
+            </div>
+        </div>
+
+    </section>
+
+    <!-- Findings Pane -->
+    <section class="findings-explorer">
+        
+        <div class="explorer-header">
+            <div class="explorer-title">
+                <h2>Analysis Findings</h2>
+                <p id="findingsSub">Showing all detected vulnerabilities</p>
+            </div>
+            
+            <div class="filter-controls">
+                <input type="text" id="searchInput" class="search-bar" placeholder="Search file or issue..." oninput="renderFindings()">
+                
+                <div class="btn-filter-group">
+                    <button class="btn-filter active" onclick="filterSeverity('ALL', this)">All</button>
+                    <button class="btn-filter" onclick="filterSeverity('CRITICAL', this)">Critical</button>
+                    <button class="btn-filter" onclick="filterSeverity('HIGH', this)">High</button>
+                    <button class="btn-filter" onclick="filterSeverity('MEDIUM', this)">Medium</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="findings-list" id="findingsList">
+            <!-- Loaded dynamically -->
+        </div>
+
+    </section>
+
+</div>
+
+<script>
+    // Scanner replaces this placeholder comment during compile
+    const SCAN_REPORT_DATA = {"stats": {"total_files": 1, "total_vulns": 5, "CRITICAL": 3, "HIGH": 0, "MEDIUM": 2, "LOW": 0, "grade": "F", "score": 9}, "findings": [{"file": "vulnerable_demo.py", "filename": "vulnerable_demo.py", "line": 12, "code": "API_KEY = \"ca_live_8fa093d7c2b5e9f8a4e3b1c0\"", "rule_id": "SEC-001", "name": "Hardcoded Secrets & Credentials", "severity": "CRITICAL", "cwe": "CWE-798", "description": "Sensitive credentials such as API keys, database passwords, or private encryption keys were detected hardcoded directly in the source file. This poses a major leakage risk if the code is uploaded to repository systems.", "remediation_diff": "- API_KEY = \"ca_live_8fa093d7c2b5e9f8a4e3b1c0\"\n+ import os\n+ API_KEY = os.environ.get(\"API_KEY\")"}, {"file": "vulnerable_demo.py", "filename": "vulnerable_demo.py", "line": 14, "code": "JWT_SECRET = \"shhhh-its-a-secret-key-123456789\"", "rule_id": "SEC-001", "name": "Hardcoded Secrets & Credentials", "severity": "CRITICAL", "cwe": "CWE-798", "description": "Sensitive credentials such as API keys, database passwords, or private encryption keys were detected hardcoded directly in the source file. This poses a major leakage risk if the code is uploaded to repository systems.", "remediation_diff": "- API_KEY = \"ca_live_8fa093d7c2b5e9f8a4e3b1c0\"\n+ import os\n+ API_KEY = os.environ.get(\"API_KEY\")"}, {"file": "vulnerable_demo.py", "filename": "vulnerable_demo.py", "line": 52, "code": "session_data = pickle.loads(session_bytes)", "rule_id": "SEC-004", "name": "Unsafe Deserialization", "severity": "CRITICAL", "cwe": "CWE-502", "description": "Using insecure deserialization functions (like pickle.loads or marshal.loads) on untrusted client payloads. This allows attackers to inject payload byte streams executing remote shellcodes during object rebuilding.", "remediation_diff": "- session_data = pickle.loads(session_bytes)\n+ import json\n+ session_data = json.loads(session_bytes)"}, {"file": "vulnerable_demo.py", "filename": "vulnerable_demo.py", "line": 60, "code": "hasher = hashlib.md5()", "rule_id": "SEC-005", "name": "Weak Cryptographic Hashing", "severity": "MEDIUM", "cwe": "CWE-328", "description": "Using outdated cryptographic hashing functions (MD5 or SHA-1). These algorithms have proven collision vulnerabilities and can be computed instantly via precomputed rainbow tables.", "remediation_diff": "- hasher = hashlib.md5()\n+ import hashlib\n+ hasher = hashlib.sha256()"}, {"file": "vulnerable_demo.py", "filename": "vulnerable_demo.py", "line": 67, "code": "return hashlib.sha1(data.encode()).hexdigest()", "rule_id": "SEC-005", "name": "Weak Cryptographic Hashing", "severity": "MEDIUM", "cwe": "CWE-328", "description": "Using outdated cryptographic hashing functions (MD5 or SHA-1). These algorithms have proven collision vulnerabilities and can be computed instantly via precomputed rainbow tables.", "remediation_diff": "- hasher = hashlib.md5()\n+ import hashlib\n+ hasher = hashlib.sha256()"}], "scan_time": "2026-06-08 15:08:07"};
+    
+    // Fallback Mock Data for standalone testing
+    if (typeof SCAN_REPORT_DATA === 'undefined') {
+        window.SCAN_REPORT_DATA = {
+            "stats": {"total_files": 0, "total_vulns": 0, "CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0, "grade": "A", "score": 100},
+            "findings": [],
+            "scan_time": "N/A"
+        };
+    }
+
+    let activeSeverityFilter = "ALL";
+
+    function initReport() {
+        const data = window.SCAN_REPORT_DATA;
+        
+        // Populate Scan Time
+        document.getElementById('scanTimeLabel').textContent = `Scan Time: ${data.scan_time}`;
+        
+        // Populate Score Card
+        const gradeBadge = document.getElementById('gradeBadge');
+        gradeBadge.textContent = data.stats.grade;
+        gradeBadge.className = `grade-circle grade-${data.stats.grade}`;
+        document.getElementById('scoreValue').textContent = `Score: ${data.stats.score} / 100`;
+        
+        // Populate counters
+        document.getElementById('cntCritical').textContent = data.stats.CRITICAL || 0;
+        document.getElementById('cntHigh').textContent = data.stats.HIGH || 0;
+        document.getElementById('cntMedium').textContent = data.stats.MEDIUM || 0;
+        document.getElementById('cntLow').textContent = data.stats.LOW || 0;
+        
+        renderFindings();
+    }
+
+    function filterSeverity(sev, btn) {
+        activeSeverityFilter = sev;
+        
+        // Update active class
+        const btns = btn.parentNode.getElementsByClassName('btn-filter');
+        for (let b of btns) b.classList.remove('active');
+        btn.classList.add('active');
+        
+        renderFindings();
+    }
+
+    function renderFindings() {
+        const data = window.SCAN_REPORT_DATA;
+        const container = document.getElementById('findingsList');
+        const searchQuery = document.getElementById('searchInput').value.toLowerCase().trim();
+        
+        // Apply filters
+        let list = data.findings;
+        
+        if (activeSeverityFilter !== "ALL") {
+            list = list.filter(f => f.severity === activeSeverityFilter);
+        }
+        
+        if (searchQuery !== "") {
+            list = list.filter(f => 
+                f.filename.toLowerCase().includes(searchQuery) || 
+                f.name.toLowerCase().includes(searchQuery) ||
+                f.rule_id.toLowerCase().includes(searchQuery)
+            );
+        }
+        
+        // Update subtext count
+        document.getElementById('findingsSub').textContent = `Showing ${list.length} of ${data.findings.length} findings`;
+        
+        if (list.length === 0) {
+            container.innerHTML = `
+                <div class="empty-state">
+                    <h3>No Security Vulnerabilities Detected</h3>
+                    <p>Clean build! All scanned files complied with the rules catalog.</p>
+                </div>`;
+            return;
+        }
+        
+        container.innerHTML = "";
+        
+        list.forEach((f, idx) => {
+            const item = document.createElement('div');
+            item.className = "finding-item";
+            
+            // Format remediation diff to be highlighted
+            const formattedDiff = formatDiffHTML(f.remediation_diff);
+            
+            item.innerHTML = `
+                <div class="finding-header" onclick="toggleAccordion(this.parentNode)">
+                    <span class="sev-badge badge-${f.severity}">${f.severity}</span>
+                    <span class="finding-id">${f.rule_id}</span>
+                    <span class="finding-name">${f.name}</span>
+                    <span class="finding-file-meta">File: <strong>${f.filename}</strong> (Line ${f.line})</span>
+                    <span class="accordion-arrow">▼</span>
+                </div>
+                <div class="finding-body">
+                    <div class="info-grid">
+                        <div class="info-pane">
+                            <h4>Description</h4>
+                            <p>${f.description}</p>
+                        </div>
+                        <div class="info-pane">
+                            <h4>Mapping Metadata</h4>
+                            <ul class="meta-list">
+                                <li><span>CWE Reference:</span><span>${f.cwe}</span></li>
+                                <li><span>Code Language:</span><span>Python</span></li>
+                            </ul>
+                        </div>
+                    </div>
+                    
+                    <div class="code-view-container">
+                        <div class="code-line">${f.line}:  ${escapeHTML(f.code)}</div>
+                    </div>
+                    
+                    <div class="remediation-panel">
+                        <div class="remediation-header">🛡️ Secure Coding Remediation Suggestion</div>
+                        <div class="diff-container">${formattedDiff}</div>
+                    </div>
+                </div>
+            `;
+            
+            container.appendChild(item);
+        });
+    }
+
+    function toggleAccordion(itemElement) {
+        itemElement.classList.toggle('open');
+    }
+
+    // Format git-like diff into styled colored lines
+    function formatDiffHTML(diffText) {
+        if (!diffText) return "";
+        const lines = diffText.split('\n');
+        let htmlLines = lines.map(line => {
+            if (line.startsWith('-')) {
+                return `<span class="diff-del">${escapeHTML(line)}</span>`;
+            } else if (line.startsWith('+')) {
+                return `<span class="diff-add">${escapeHTML(line)}</span>`;
+            }
+            return escapeHTML(line);
+        });
+        return htmlLines.join('\n');
+    }
+
+    function escapeHTML(str) {
+        return str.replace(/[&<>'"]/g, 
+            tag => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                "'": '&#39;',
+                '"': '&quot;'
+            }[tag] || tag)
+        );
+    }
+
+    window.onload = initReport;
+</script>
+</body>
+</html>
